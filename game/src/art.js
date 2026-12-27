@@ -81,7 +81,23 @@ function cat(ctx, x, y, s, body) {
 }
 function lantern(ctx, x, y, s, colour) {
   line(ctx, x, y - 26 * s, x, y - 14 * s, 'rgba(40,25,60,.8)', 2);
+  // Soft halo so every lantern actually lights the scene around it.
+  const halo = ctx.createRadialGradient(x, y, 2, x, y, 44 * s);
+  halo.addColorStop(0, 'rgba(255,214,140,.38)');
+  halo.addColorStop(1, 'rgba(255,214,140,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(x, y, 44 * s, 0, Math.PI * 2); ctx.fill();
   ellipse(ctx, x, y, 15 * s, 18 * s, colour);
+  // Ribs give the paper shade its roundness.
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(x, y, 15 * s, 18 * s, 0, 0, Math.PI * 2); ctx.clip();
+  ctx.strokeStyle = 'rgba(90,40,10,.28)'; ctx.lineWidth = 1.4 * s;
+  for (const dx of [-10, -5, 0, 5, 10]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx * s * 0.55, y, Math.max(2, (15 - Math.abs(dx)) * s), 18 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
   ellipse(ctx, x - 4 * s, y - 4 * s, 6 * s, 10 * s, 'rgba(255,255,255,.45)');
   rect(ctx, x - 7 * s, y - 19 * s, 14 * s, 5 * s, '#7a3b12');
   rect(ctx, x - 7 * s, y + 14 * s, 14 * s, 5 * s, '#7a3b12');
@@ -650,9 +666,46 @@ const PAINTERS = {
   castle: paintCastle,
 };
 
+// Deterministic print finish, identical on both twins (seeded, never
+// Math.random) so it can never create or hide a difference: a soft
+// vignette, a top light wash, fine paper grain and a picture-frame
+// inner edge that makes each painting feel printed, not flat-filled.
+function finishScene(ctx) {
+  const wash = ctx.createLinearGradient(0, 0, 0, 450);
+  wash.addColorStop(0, 'rgba(255,246,220,.10)');
+  wash.addColorStop(0.45, 'rgba(255,246,220,0)');
+  wash.addColorStop(1, 'rgba(16,8,40,.14)');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, 600, 450);
+  const vignette = ctx.createRadialGradient(300, 215, 190, 300, 225, 430);
+  vignette.addColorStop(0, 'rgba(10,5,30,0)');
+  vignette.addColorStop(1, 'rgba(10,5,30,.30)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, 600, 450);
+  // Seeded grain (mulberry32) — same speckle field on both pictures.
+  let seed = 0x9e3779b9;
+  const rand = () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * 600, y = rand() * 450;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,235,.05)' : 'rgba(20,10,45,.05)';
+    ctx.fillRect(x, y, 1.6, 1.6);
+  }
+  ctx.strokeStyle = 'rgba(255,240,210,.20)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(3, 3, 594, 444);
+  ctx.strokeStyle = 'rgba(15,8,35,.35)';
+  ctx.strokeRect(7, 7, 586, 436);
+}
+
 export function paintScene(ctx, levelId, twin) {
   ctx.clearRect(0, 0, 600, 450);
   // The twin changes every listed difference, so alt(id) is true for
   // each guarded detail exactly when painting the twin picture.
   PAINTERS[levelId](ctx, () => twin);
+  finishScene(ctx);
 }

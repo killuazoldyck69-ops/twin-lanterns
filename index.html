@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="The Twin Lanterns — a hand-painted, offline spot-the-difference game. Six twin pictures, 51 hidden differences.">
+<meta name="theme-color" content="#1b1035">
+<!-- GitHub Pages entry point: the game itself lives in game/ so the
+     make.fun hand-in structure stays untouched. -->
+<meta http-equiv="refresh" content="0; url=game/">
+<title>The Twin Lanterns — Spot the Difference</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: grid; place-items: center; text-align: center;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color: #fff7e8;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(255,150,60,.35), transparent 60%),
+      radial-gradient(900px 600px at 90% 0%, rgba(46,230,200,.22), transparent 55%),
+      linear-gradient(160deg, #1b1035 0%, #2a1450 45%, #120b2e 100%);
+    padding: 24px;
+  }
+  .lanterns { display: flex; gap: 8px; justify-content: center; margin-bottom: 18px; }
+  .lanterns span {
+    width: 34px; height: 46px; border-radius: 46% / 38% 38% 62% 62%;
+    background: radial-gradient(circle at 50% 42%, #fff3c4, #ffb84d 55%, #e56b2d);
+    box-shadow: 0 0 34px rgba(255,170,70,.85), inset 0 -8px 14px rgba(160,60,0,.45);
+    border-top: 5px solid #7a3b12; border-bottom: 5px solid #7a3b12;
+    animation: sway 3.6s ease-in-out infinite; transform-origin: 50% -10px;
+  }
+  .lanterns span:last-child {
+    background: radial-gradient(circle at 50% 42%, #eafff8, #2ee6c8 55%, #0d8f7d);
+    box-shadow: 0 0 34px rgba(46,230,200,.8), inset 0 -8px 14px rgba(0,80,70,.45);
+    animation-delay: -1.8s;
+  }
+  @keyframes sway { 50% { transform: rotate(4deg) translateY(2px); } }
+  h1 {
+    font-family: Georgia, "Times New Roman", serif; font-size: clamp(32px, 6vw, 48px);
+    background: linear-gradient(90deg, #ffe9b8, #ffb84d, #ff8a5c);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  p { color: #cdbfa6; margin: 10px 0 22px; }
+  a.play {
+    display: inline-block; font-weight: 800; font-size: 18px; text-decoration: none;
+    color: #3d1e00; background: linear-gradient(180deg, #ffc46b, #f08a2e);
+    border: 1px solid #ffe9b8; border-radius: 999px; padding: 13px 34px;
+    box-shadow: 0 10px 30px rgba(255,160,60,.4);
+    transition: transform .12s, filter .12s;
+  }
+  a.play:hover { transform: translateY(-2px); filter: brightness(1.06); }
+  a.play:active { transform: translateY(1px) scale(.97); }
+  a.play:focus-visible { outline: 3px solid #7dffd9; outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .lanterns span { animation: none; } }
+</style>
+<script>location.replace('game/');</script>
+</head>
+<body>
+<main>
+  <div class="lanterns" aria-hidden="true"><span></span><span></span></div>
+  <h1>The Twin Lanterns</h1>
+  <p>Spot every difference between the twin pictures — taking you to the game…</p>
+  <a class="play" href="game/">▶ Play now</a>
+</main>
+</body>
+</html>

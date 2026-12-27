@@ -5,8 +5,13 @@ import { LEVELS, SCORE, PICTURE_W, PICTURE_H } from './data.js';
 import { paintScene } from './art.js';
 import {
   playFound, playMiss, playHint, playWin, playLose, playClick,
+  playAlready, playTick, playZoom,
   setSoundEnabled, soundEnabled,
 } from './audio.js';
+
+// Honour the player's motion preference everywhere: shake, confetti,
+// particle bursts and floater drift all still or vanish under it.
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const $ = (id) => document.getElementById(id);
 const canvases = [$('canvas-left'), $('canvas-right')];
@@ -18,6 +23,8 @@ const state = {
   foundAt: new Map(),
   misses: [],
   floaters: [],
+  particles: [],
+  ripples: [],
   confetti: [],
   secondsLeft: 0,
   levelScore: 0,
@@ -33,6 +40,8 @@ const state = {
   finished: false,
   magnifier: false,
   pointer: null,
+  pressed: null,
+  lastTickSecond: -1,
   crosshair: { x: 300, y: 225, active: false },
   unlocked: 0,
   stars: new Map(),
@@ -61,6 +70,20 @@ function setMessage(text, kind = '') {
   const el = $('message');
   el.textContent = text;
   el.className = kind;
+  if (!reducedMotion.matches) {
+    el.classList.remove('pop');
+    void el.offsetWidth; // restart the pop animation
+    el.classList.add('pop');
+  }
+}
+
+// Re-trigger a CSS bump on a HUD value so changes are felt, not just seen.
+function bump(id) {
+  if (reducedMotion.matches) return;
+  const el = $(id).parentElement;
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
 }
 
 function renderLevelStrip() {
@@ -71,6 +94,10 @@ function renderLevelStrip() {
     btn.type = 'button';
     btn.className = 'level-chip' + (i === state.levelIndex ? ' active' : '');
     btn.disabled = i > state.unlocked;
+    if (i === state.levelIndex) btn.setAttribute('aria-current', 'true');
+    btn.setAttribute('aria-label',
+      `Level ${i + 1}: ${lv.name}, ${lv.diffs.length} differences` +
+      (i > state.unlocked ? ', locked' : ''));
     const stars = state.stars.get(i) || 0;
     btn.innerHTML = `<b>${lv.icon} ${i + 1}. ${lv.name}</b>` +
       `<small>${i > state.unlocked ? '🔒 Finish the level before to unlock' :
@@ -92,6 +119,17 @@ function renderHud() {
   $('found-total').textContent = level().diffs.length;
   $('hint-count').textContent = state.hintsLeft;
   $('btn-hint').disabled = !state.playing || state.hintsLeft <= 0;
+  $('btn-hint').setAttribute('aria-label',
+    `Use a hint, ${state.hintsLeft} left, costs ${SCORE.hintCost} points`);
+  const done = level().diffs.length ? state.found.size / level().diffs.length : 0;
+  $('progress-fill').style.width = `${Math.round(done * 100)}%`;
+  $('progress-bar').setAttribute('aria-valuenow', String(state.found.size));
+  $('progress-bar').setAttribute('aria-valuemax', String(level().diffs.length));
+  $('hud-streak').parentElement.classList.toggle('hot', state.streak >= 3);
+  canvases.forEach((canvas, side) => canvas.setAttribute('aria-label',
+    `${side ? 'Twin' : 'Original'} picture: ${level().name}. ` +
+    `${remaining()} of ${level().diffs.length} differences still hidden. ` +
+    'Activate with arrow keys and Enter, or click a difference.'));
   const dots = $('progress-dots');
   dots.innerHTML = '';
   level().diffs.forEach((d) => {
@@ -107,7 +145,10 @@ function startLevel(index) {
   state.foundAt = new Map();
   state.misses = [];
   state.floaters = [];
+  state.particles = [];
+  state.ripples = [];
   state.confetti = [];
+  state.lastTickSecond = -1;
   state.secondsLeft = level().seconds;
   state.levelScore = 0;
   state.streak = 0;
@@ -131,7 +172,27 @@ function addFloater(x, y, text, colour) {
   state.floaters.push({ x, y, text, colour, born: performance.now() });
 }
 
+// Spark burst mirrored on BOTH twins, so a find celebrates in the
+// picture you clicked and its partner at the same instant.
+function burstSparks(x, y, colour = '#7dffd9', count = 26) {
+  if (reducedMotion.matches) return;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + Math.random() * 0.35;
+    const speed = 55 + Math.random() * 150;
+    state.particles.push({
+      x, y,
+      vx: Math.cos(a) * speed,
+      vy: Math.sin(a) * speed - 45,
+      born: performance.now(),
+      life: 550 + Math.random() * 450,
+      size: 2 + Math.random() * 3.4,
+      colour: [colour, '#ffd76b', '#ffffff'][i % 3],
+    });
+  }
+}
+
 function burstConfetti() {
+  if (reducedMotion.matches) return;
   const colours = ['#ffb84d', '#2ee6c8', '#ff7ab0', '#ffd76b', '#7ac8ff', '#b48aff'];
   for (let i = 0; i < 130; i++) {
     state.confetti.push({
@@ -187,7 +248,10 @@ function finishLevel(won) {
   }
   renderLevelStrip();
   renderHud();
-  setTimeout(() => { $('overlay').hidden = false; }, won ? 900 : 350);
+  setTimeout(() => {
+    $('overlay').hidden = false;
+    $('btn-next').focus({ preventScroll: true });
+  }, won ? 900 : 350);
 }
 
 function markAt(x, y, side) {
@@ -203,7 +267,10 @@ function markAt(x, y, side) {
     state.bestStreak = Math.max(state.bestStreak, state.streak);
     if (state.hintTarget === hit.id) state.hintTarget = null;
     addFloater(hit.x, hit.y - hit.r - 8, `+${points}`, '#7dffd9');
+    burstSparks(hit.x, hit.y);
+    state.ripples.push({ x: hit.x, y: hit.y, side, born: performance.now(), good: true });
     playFound(state.streak);
+    bump('hud-score'); bump('hud-remaining'); bump('hud-streak');
     setMessage(remaining()
       ? `Found it — ${hit.label}! ${remaining()} to go.`
       : `Found it — ${hit.label}! That was the last one!`, 'good');
@@ -214,6 +281,8 @@ function markAt(x, y, side) {
   const already = level().diffs.some((d) =>
     state.found.has(d.id) && Math.hypot(d.x - x, d.y - y) <= d.r);
   if (already) {
+    playAlready();
+    state.ripples.push({ x, y, side, born: performance.now(), good: false });
     setMessage('That one is already marked — keep hunting.', '');
     return;
   }
@@ -221,12 +290,17 @@ function markAt(x, y, side) {
   state.streak = 0;
   state.secondsLeft = Math.max(0, state.secondsLeft - SCORE.mistakeSeconds);
   state.misses.push({ x, y, side, born: performance.now() });
+  state.ripples.push({ x, y, side, born: performance.now(), good: false });
+  burstSparks(x, y, '#ff9a9a', 12);
+  bump('hud-time');
   addFloater(x, y - 18, `−${SCORE.mistakeSeconds}s`, '#ff9a9a');
   playMiss();
-  const wrap = canvases[side].parentElement;
-  wrap.classList.remove('shake');
-  void wrap.offsetWidth;
-  wrap.classList.add('shake');
+  if (!reducedMotion.matches) {
+    const wrap = canvases[side].parentElement;
+    wrap.classList.remove('shake');
+    void wrap.offsetWidth;
+    wrap.classList.add('shake');
+  }
   setMessage(`Not there — minus ${SCORE.mistakeSeconds} seconds. ${remaining()} still hidden.`, 'bad');
   renderHud();
   if (state.secondsLeft <= 0) finishLevel(false);
@@ -242,6 +316,7 @@ function useHint() {
   state.levelScore = Math.max(0, state.levelScore - SCORE.hintCost);
   state.hintTarget = target.id;
   state.hintUntil = performance.now() + 2600;
+  burstSparks(target.x, target.y, '#ffb84d', 18);
   playHint();
   setMessage(`Hint: look inside the pulsing ring (−${SCORE.hintCost} points).`);
   renderHud();
@@ -258,6 +333,12 @@ function drawMarker(ctx, d, now) {
   ctx.beginPath(); ctx.arc(d.x + r * 0.72, d.y - r * 0.72, 12, 0, Math.PI * 2);
   ctx.fillStyle = '#17b890'; ctx.fill();
   ctx.strokeStyle = '#eafff8'; ctx.lineWidth = 2.5; ctx.stroke();
+  if (age < 650 && !reducedMotion.matches) {
+    const t = age / 650;
+    ctx.beginPath(); ctx.arc(d.x, d.y, r + 6 + t * 34, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(125,255,217,${(1 - t) * 0.75})`;
+    ctx.lineWidth = 3.5 * (1 - t) + 0.5; ctx.stroke();
+  }
   ctx.beginPath();
   ctx.moveTo(d.x + r * 0.72 - 5.5, d.y - r * 0.72);
   ctx.lineTo(d.x + r * 0.72 - 1.5, d.y - r * 0.72 + 4.5);
@@ -272,6 +353,14 @@ function drawSide(ctx, side, now, dt) {
   if (state.hintTarget && now < state.hintUntil) {
     const d = level().diffs.find((x) => x.id === state.hintTarget);
     if (d) {
+      // Spotlight: dim the picture outside the hinted neighbourhood.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, PICTURE_W, PICTURE_H);
+      ctx.arc(d.x, d.y, d.r + 30, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(10,6,32,.38)';
+      ctx.fill('evenodd');
+      ctx.restore();
       const pulse = 1 + Math.sin(now / 160) * 0.16;
       ctx.beginPath(); ctx.arc(d.x, d.y, (d.r + 16) * pulse, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffb84d'; ctx.lineWidth = 4;
@@ -305,6 +394,52 @@ function drawSide(ctx, side, now, dt) {
     ctx.stroke();
   }
 
+  // Pointer feedback: a soft ring where you are looking, mirrored as a
+  // ghost ring on the twin so your eye can compare the exact same spot
+  // in both pictures. It never marks or reveals anything by itself.
+  if (state.playing && state.pointer && !state.magnifier) {
+    const { x, y } = state.pointer;
+    const here = state.pointer.side === side;
+    const pressed = state.pressed && state.pressed.side === side;
+    const ringR = pressed ? 13 : here ? 19 : 15;
+    ctx.beginPath(); ctx.arc(x, y, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = here ? 'rgba(255,255,255,.92)' : 'rgba(255,214,150,.55)';
+    ctx.lineWidth = here ? 2.6 : 2;
+    if (!here) ctx.setLineDash([5, 6]);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = here ? '#ffffff' : 'rgba(255,214,150,.8)'; ctx.fill();
+    if (here) {
+      ctx.beginPath(); ctx.arc(x, y, ringR + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(20,10,45,.45)'; ctx.lineWidth = 5; ctx.stroke();
+    }
+  }
+
+  // Click ripples (both outcomes), expanding and fading.
+  state.ripples = state.ripples.filter((r) => now - r.born < 520);
+  for (const r of state.ripples) {
+    const t = (now - r.born) / 520;
+    ctx.beginPath(); ctx.arc(r.x, r.y, 8 + t * 44, 0, Math.PI * 2);
+    ctx.strokeStyle = r.good
+      ? `rgba(125,255,217,${(1 - t) * 0.85})`
+      : `rgba(255,120,120,${(1 - t) * 0.8})`;
+    ctx.lineWidth = 3.5 * (1 - t) + 0.6; ctx.stroke();
+  }
+
+  // Spark particles, drawn on both twins (physics stepped once, side 0).
+  state.particles = state.particles.filter((pt) => now - pt.born < pt.life);
+  for (const pt of state.particles) {
+    if (side === 0 && dt > 0) {
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      pt.vy += 260 * dt; pt.vx *= 0.985;
+    }
+    const t = (now - pt.born) / pt.life;
+    ctx.globalAlpha = 1 - t;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size * (1 - t * 0.55), 0, Math.PI * 2);
+    ctx.fillStyle = pt.colour; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
   if (state.magnifier && state.pointer && state.pointer.side === side) {
     const { x, y } = state.pointer;
     const R = 74, zoom = 2.1;
@@ -326,11 +461,14 @@ function drawSide(ctx, side, now, dt) {
   ctx.font = '900 24px "Trebuchet MS", sans-serif';
   for (const f of state.floaters) {
     const t = (now - f.born) / 1300;
-    ctx.globalAlpha = 1 - t;
+    const drift = reducedMotion.matches ? 0 : t * 44;
+    const popIn = reducedMotion.matches ? 1 : 1 + Math.max(0, 0.45 - t * 2.2);
+    ctx.font = `900 ${Math.round(24 * popIn)}px "Trebuchet MS", sans-serif`;
+    ctx.globalAlpha = 1 - t * t;
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(20,10,40,.85)';
-    ctx.strokeText(f.text, f.x, f.y - t * 44);
+    ctx.strokeText(f.text, f.x, f.y - drift);
     ctx.fillStyle = f.colour;
-    ctx.fillText(f.text, f.x, f.y - t * 44);
+    ctx.fillText(f.text, f.x, f.y - drift);
   }
   ctx.globalAlpha = 1;
 
@@ -366,6 +504,12 @@ function frame(now) {
     } else if (Math.ceil(state.secondsLeft) !== Number($('hud-time').dataset.s || -1)) {
       $('hud-time').dataset.s = Math.ceil(state.secondsLeft);
       renderHud();
+      const whole = Math.ceil(state.secondsLeft);
+      if (whole <= 10 && whole !== state.lastTickSecond) {
+        state.lastTickSecond = whole;
+        playTick(whole <= 3);
+        bump('hud-time');
+      }
     }
   }
   contexts.forEach((ctx, side) => drawSide(ctx, side, now, dt));
@@ -385,17 +529,34 @@ canvases.forEach((canvas, side) => {
     state.crosshair.active = false;
     markAt(p.x, p.y, side);
   });
-  canvas.addEventListener('mousemove', (event) => {
+  // Pointer events cover mouse, pen and touch with one code path:
+  // drag to aim (magnifier follows), release-click marks as before.
+  canvas.addEventListener('pointerdown', (event) => {
     const p = pointerPosition(event, canvas);
     state.pointer = { ...p, side };
+    state.pressed = { ...p, side };
+    canvas.parentElement.classList.add('pressed');
   });
-  canvas.addEventListener('mouseleave', () => { state.pointer = null; });
+  canvas.addEventListener('pointermove', (event) => {
+    const p = pointerPosition(event, canvas);
+    state.pointer = { ...p, side };
+    if (state.pressed) state.pressed = { ...p, side };
+  });
+  const release = () => {
+    state.pressed = null;
+    canvas.parentElement.classList.remove('pressed');
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerleave', () => { state.pointer = null; release(); });
+  canvas.addEventListener('focus', () => { state.crosshair.active = true; });
 });
 
 $('btn-hint').addEventListener('click', useHint);
 $('btn-restart').addEventListener('click', () => { playClick(); startLevel(state.levelIndex); });
 $('btn-zoom').addEventListener('click', () => {
   state.magnifier = !state.magnifier;
+  playZoom(state.magnifier);
   $('btn-zoom').setAttribute('aria-pressed', String(state.magnifier));
   setMessage(state.magnifier ? 'Magnifier on — hover a picture to zoom in.' : 'Magnifier off.');
 });
@@ -416,16 +577,22 @@ $('btn-next').addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   const key = event.key.toLowerCase();
+  if (!$('overlay').hidden) return; // dialog buttons own the keyboard
   if (key === 'h') { useHint(); return; }
   if (key === 'm') { $('btn-zoom').click(); return; }
+  if (key === 's') { $('btn-sound').click(); return; }
   const step = event.shiftKey ? 26 : 11;
   const c = state.crosshair;
   if (event.key === 'ArrowLeft') { c.x = Math.max(0, c.x - step); c.active = true; }
   else if (event.key === 'ArrowRight') { c.x = Math.min(PICTURE_W, c.x + step); c.active = true; }
   else if (event.key === 'ArrowUp') { c.y = Math.max(0, c.y - step); c.active = true; }
   else if (event.key === 'ArrowDown') { c.y = Math.min(PICTURE_H, c.y + step); c.active = true; }
-  else if (event.key === 'Enter' && c.active) { markAt(c.x, c.y, 0); return; }
+  else if ((event.key === 'Enter' || event.key === ' ') && c.active &&
+           !/BUTTON/.test(document.activeElement?.tagName || '')) {
+    markAt(c.x, c.y, 0);
+  }
   else return;
   event.preventDefault();
 });

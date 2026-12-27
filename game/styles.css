@@ -134,3 +134,62 @@ footer { text-align: center; color: rgba(205, 191, 166, .75); font-size: 12.5px;
   #board { flex-direction: column; } #divider { justify-content: center; }
   .brand h1 { font-size: 26px; }
 }
+
+/* ---- Polish pass: feedback on every interaction ---- */
+:root { --focus: #7dffd9; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 8px; }
+canvas { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+canvas:focus-visible { outline-offset: -3px; }
+
+.hud-box { transition: border-color .18s, box-shadow .18s, transform .18s; }
+.hud-box.bump { animation: hud-bump .38s cubic-bezier(.2,1.8,.4,1); }
+@keyframes hud-bump { 35% { transform: translateY(-3px) scale(1.07); border-color: var(--gold); box-shadow: 0 0 20px rgba(255,184,77,.55); } }
+.hud-box.hot { border-color: #ff8a5c; box-shadow: 0 0 18px rgba(255,120,60,.5); }
+.hud-box.hot strong { color: #ffb08a; }
+
+.level-chip { position: relative; overflow: hidden; }
+.level-chip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,240,210,.22) 50%, transparent 70%); transform: translateX(-120%); transition: transform .45s ease; pointer-events: none; }
+.level-chip:hover:not(:disabled)::after { transform: translateX(120%); }
+.level-chip:active:not(:disabled) { transform: translateY(0) scale(.985); }
+.level-chip.active { box-shadow: 0 0 0 1px var(--gold), 0 8px 24px rgba(255,160,60,.25); }
+
+.panel .canvas-wrap { transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
+.panel:hover .canvas-wrap, .panel:focus-within .canvas-wrap { border-color: rgba(255,214,150,.85); box-shadow: 0 22px 52px rgba(0,0,0,.6), 0 0 0 6px rgba(20,10,45,.55), 0 0 26px rgba(255,184,77,.28); }
+.canvas-wrap.pressed { transform: scale(.992); border-color: var(--teal); }
+
+#progress-bar { width: 150px; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(255,248,235,.12); border: 1px solid var(--line); }
+#progress-fill { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #17b890, var(--teal), #ffd76b); box-shadow: 0 0 14px rgba(46,230,200,.75); transition: width .45s cubic-bezier(.2,1.4,.4,1); }
+#progress-dots i { transition: transform .25s cubic-bezier(.2,1.8,.4,1), background .25s; }
+#progress-dots i.found { transform: scale(1.12); }
+#message { min-height: 1.35em; }
+#message.pop { animation: msg-pop .3s ease; }
+@keyframes msg-pop { 40% { transform: translateY(-2px); } }
+
+.controls button, .card-buttons button { position: relative; transition: transform .1s, border-color .12s, box-shadow .12s, background .12s; }
+.controls button:active:not(:disabled), .card-buttons button:active { transform: translateY(1px) scale(.965); box-shadow: inset 0 2px 8px rgba(0,0,0,.35); }
+.controls button:hover:not(:disabled), .card-buttons button:hover { box-shadow: 0 6px 18px rgba(0,0,0,.35), 0 0 14px rgba(255,184,77,.25); }
+.card-buttons .primary:hover { filter: brightness(1.07); }
+
+.lantern-mark span { animation: lantern-sway 3.6s ease-in-out infinite; transform-origin: 50% -8px; }
+.lantern-mark span:last-child { animation-delay: -1.8s; }
+@keyframes lantern-sway { 50% { transform: rotate(4deg) translateY(1px); } }
+#divider span { animation: vs-glow 2.8s ease-in-out infinite; }
+@keyframes vs-glow { 50% { box-shadow: 0 0 30px rgba(255,184,77,.95); transform: scale(1.06); } }
+
+@media (max-width: 760px) {
+  body { padding: 10px 10px 8px; }
+  .hud-box { min-width: 62px; padding: 5px 9px 6px; }
+  .hud-box strong { font-size: 18px; }
+  .level-chip { min-width: 44%; }
+  #bottombar { align-items: stretch; }
+  .controls button { flex: 1; min-height: 46px; }
+  #progress-bar { width: 110px; }
+  footer { line-height: 1.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+  .canvas-wrap.shake, .lantern-mark span, #divider span { animation: none !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --muted: #f2e4c8; --line: rgba(255,224,170,.65); --panel: rgba(20,12,45,.72); }
+}
